@@ -20,6 +20,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 CloseApplications=force
 RestartApplications=no
+SetupIconFile=..\src\app.ico
 UninstallDisplayIcon={app}\IPSwitcher.exe
 OutputDir=..\dist
 OutputBaseFilename=IPSwitcher-Setup-{#AppVer}
@@ -53,6 +54,13 @@ begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and CheckForMutexes('IPSwitcher') do
+    Result := SuppressibleMsgBox('IP切替が起動しています。画面右下のアイコンを右クリックして「終了」を選んでから、「再試行」を押してください。', mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Config: String;
@@ -62,6 +70,8 @@ begin
     if SuppressibleMsgBox('登録したIPアドレスの設定も削除しますか。', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin
       DeleteFile(Config);
+      DeleteFile(Config + '.bak');
+      DeleteFile(Config + '.broken');
       RemoveDir(ExpandConstant('{app}'));
     end;
 end;

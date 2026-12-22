@@ -19,7 +19,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: cmd /c build.bat ci
       - name: Build tests
@@ -35,10 +35,12 @@ jobs:
           $spare = Get-NetAdapter | Where-Object { $_.Name -ne $main -and $_.Status -eq 'Up' -and (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue) } | Select-Object -First 1
           if (-not $spare) { throw 'No spare adapter to test with' }
           bin\Tests.exe net $spare.Name
+          if ($LASTEXITCODE) { exit 1 }
+          bin\Tests.exe gui $spare.Name
           exit $LASTEXITCODE
       - name: Screenshots
         run: bin\Tests.exe shots shots; exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: shots
           path: shots
@@ -65,12 +67,18 @@ jobs:
           if (-not (Select-String -Path "$app\profiles.xml" -Pattern keep -Quiet)) { throw 'settings were lost' }
           Run $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART'
           if (Get-Process IPSwitcher -ErrorAction SilentlyContinue) { throw 'running app was not closed' }
+          Start-Process "$app\IPSwitcher.exe"; Start-Sleep 5
+          Start-Process "$app\IPSwitcher.exe"; Start-Sleep 3
+          if (@(Get-Process IPSwitcher).Count -ne 1) { throw 'second instance was not refused' }
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          if (-not (Test-Path "$app\IPSwitcher.exe")) { throw 'uninstalled while running' }
+          Get-Process IPSwitcher | Stop-Process -Force; Start-Sleep 2
           Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
           Start-Sleep 3
           if (Test-Path "$app\IPSwitcher.exe") { throw 'app was not removed' }
           if (-not (Test-Path "$app\profiles.xml")) { throw 'settings should be kept by default' }
           'all ok'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installer
           path: dist
@@ -92,7 +100,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Update from the published release
         run: |
           mkdir bin | Out-Null

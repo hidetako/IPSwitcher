@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("IP切替")]
 [assembly: AssemblyProduct("IPSwitcher")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 public class Profile
 {
@@ -80,6 +80,15 @@ public static class Core
         return (m >> 24) + "." + ((m >> 16) & 255) + "." + ((m >> 8) & 255) + "." + (m & 255);
     }
 
+    // 機器に割り当てられるアドレスか(ループバック、マルチキャスト、ネットワーク・ブロードキャストアドレスを除く)
+    static bool IsHost(string ip, string mask)
+    {
+        uint n = ToUInt(ip), m = ToUInt(mask), first = n >> 24;
+        if (first == 0 || first == 127 || first >= 224) return false;
+        if (~m < 3) return true; // /31 と /32 にはネットワーク・ブロードキャストの区別がない
+        return (n & ~m) != 0 && (n & ~m) != ~m;
+    }
+
     // 問題があればメッセージ、なければ null
     public static string Check(Profile p)
     {
@@ -91,12 +100,14 @@ public static class Core
         if (!IsIPv4(p.Ip)) return "IPアドレスの形式が正しくありません。";
         string mask = ToMask(p.Mask);
         if (mask == null) return "サブネットマスクの形式が正しくありません。";
+        if (!IsHost(p.Ip, mask)) return "このIPアドレスは機器に割り当てられません(ネットワーク全体を表す番号など)。";
         if (p.Gateway != "")
         {
             if (!IsIPv4(p.Gateway)) return "ゲートウェイの形式が正しくありません。";
             if (p.Gateway == p.Ip) return "ゲートウェイがIPアドレスと同じです。";
             uint m = ToUInt(mask);
             if ((ToUInt(p.Ip) & m) != (ToUInt(p.Gateway) & m)) return "ゲートウェイがIPアドレスと同じネットワークにありません。";
+            if (!IsHost(p.Gateway, mask)) return "このゲートウェイは機器の番号として使えません。";
         }
         return null;
     }
@@ -172,17 +183,139 @@ public static class Core
         i.RedirectStandardOutput = true;
         using (Process p = Process.Start(i))
         {
-            string o = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new Exception("netsh " + args + "\r\n" + o.Trim());
+            var o = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(30000))
+            {
+                p.Kill();
+                throw new Exception("Windowsからの応答がありません。\r\nnetsh " + args);
+            }
+            if (p.ExitCode != 0) throw new Exception("netsh " + args + "\r\n" + o.Result.Trim());
         }
     }
 
-    public static void Apply(NetworkInterface a, NetState s)
+    static bool Same(string[] a, string[] b) { return a.OrderBy(x => x).SequenceEqual(b.OrderBy(x => x)); }
+
+    static bool Matches(NetState want, NetState now)
+    {
+        return want.Dhcp == now.Dhcp && Same(want.Dns, now.Dns)
+            && (want.Dhcp || Same(want.Ips, now.Ips) && Same(want.Masks, now.Masks) && Same(want.Gateways, now.Gateways));
+    }
+
+    static NetworkInterface Find(string id) { return NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Id == id); }
+
+    public static void Apply(string id, NetState s)
     {
         if (!s.Dhcp && (s.Ips.Length == 0 || s.Masks.Length < s.Ips.Length)) throw new Exception("固定IPの設定値がありません。");
-        int index = a.GetIPProperties().GetIPv4Properties().Index;
-        foreach (string c in Commands(index, s, Read(a.Id).Dhcp)) Netsh(c);
+        // USBのLANアダプターなどは挿し直すと番号が変わるため、毎回調べ直す
+        NetworkInterface a = Find(id);
+        if (a == null) throw new Exception("アダプターが見つかりません。接続を確認してください。");
+        foreach (string c in Commands(a.GetIPProperties().GetIPv4Properties().Index, s, Read(id).Dhcp)) Netsh(c);
+        for (int i = 0; !Matches(s, Read(id)); i++)
+        {
+            if (i == 10) throw new Exception("設定がWindowsに反映されませんでした。");
+            Thread.Sleep(200);
+        }
+    }
+
+    public enum Result { Ok, Duplicate, Down, Unknown }
+
+    // アドレスが確定するのを待つ(固定は最大6秒、DHCPは最大20秒)
+    public static Result Wait(string id, NetState s)
+    {
+        for (int t = 0; t < (s.Dhcp ? 40 : 12); t++)
+        {
+            Thread.Sleep(500);
+            NetworkInterface n = Find(id);
+            if (n == null || n.OperationalStatus != OperationalStatus.Up)
+            {
+                if (t < 8) continue; // 切り替え直後の一時的な切断を待つ
+                return Result.Down;
+            }
+            foreach (UnicastIPAddressInformation u in n.GetIPProperties().UnicastAddresses)
+            {
+                if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                if (s.Dhcp ? u.PrefixOrigin != PrefixOrigin.Dhcp : u.Address.ToString() != s.Ips[0]) continue;
+                if (u.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Duplicate) return Result.Duplicate;
+                if (u.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Preferred) return Result.Ok;
+            }
+        }
+        return Result.Unknown;
+    }
+}
+
+// 設定ファイル。書き込み中に落ちても壊れないよう、別ファイルに書いてから入れ替える
+public static class Store
+{
+    static readonly string Main = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles.xml");
+    static readonly string Backup = Main + ".bak", Temp = Main + ".tmp";
+
+    static Config Read(string file)
+    {
+        using (StreamReader r = new StreamReader(file, Encoding.UTF8))
+            return (Config)new XmlSerializer(typeof(Config)).Deserialize(r);
+    }
+
+    public static Config Load(out string notice)
+    {
+        notice = null;
+        if (File.Exists(Main))
+        {
+            try { return Read(Main); }
+            catch (InvalidOperationException) { }
+            string broken = Main + ".broken";
+            File.Copy(Main, broken, true);
+            notice = "設定ファイルが壊れていたため、登録を初期状態に戻しました。\r\n壊れたファイルの控え: " + broken;
+            if (File.Exists(Backup))
+            {
+                try
+                {
+                    Config b = Read(Backup);
+                    notice = "設定ファイルが壊れていたため、1つ前に保存した内容に戻しました。登録内容を確認してください。";
+                    File.Delete(Main); // 次の保存で、壊れたファイルが控えにならないようにする
+                    return b;
+                }
+                catch (InvalidOperationException) { }
+            }
+            File.Delete(Main);
+        }
+        Config c = new Config();
+        c.Profiles.Add(new Profile { Name = "自動取得", Dhcp = true });
+        return c;
+    }
+
+    public static void Save(Config c)
+    {
+        using (FileStream f = File.Create(Temp))
+        using (StreamWriter w = new StreamWriter(f, Encoding.UTF8))
+        {
+            new XmlSerializer(typeof(Config)).Serialize(w, c);
+            w.Flush();
+            f.Flush(true);
+        }
+        if (File.Exists(Main)) File.Replace(Temp, Main, Backup);
+        else File.Move(Temp, Main);
+    }
+}
+
+// 画面の拡大率(125%、150%など)に合わせて寸法を変える
+public static class UI
+{
+    public static float Dpi = 96, Factor = 1;
+
+    public static void Init()
+    {
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Dpi = g.DpiX;
+        Factor = Dpi / 96;
+    }
+
+    public static int S(int n) { return (int)Math.Round(n * Factor); }
+    public static Point P(int x, int y) { return new Point(S(x), S(y)); }
+    public static Size Z(int w, int h) { return new Size(S(w), S(h)); }
+
+    public static void Setup(Form f)
+    {
+        f.AutoScaleMode = AutoScaleMode.None;
+        f.Font = new Font("Yu Gothic UI", 10 * Factor * 96 / Dpi);
     }
 }
 
@@ -284,32 +417,32 @@ public class EditForm : Form
     public EditForm(Profile p)
     {
         Text = "設定の登録・編集";
-        Font = new Font("Yu Gothic UI", 10);
+        UI.Setup(this);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(340, 300);
+        ClientSize = UI.Z(340, 300);
         string[] names = { "名前", "IPアドレス", "サブネット", "ゲートウェイ", "DNS 1", "DNS 2" };
         string[] vals = { p.Name, p.Ip, p.Mask, p.Gateway, p.Dns1, p.Dns2 };
         int y = 14;
         for (int i = 0; i < 6; i++)
         {
-            Controls.Add(new Label { Text = names[i], Location = new Point(12, y + 3), Size = new Size(95, 22) });
-            box[i] = new TextBox { Text = vals[i], Location = new Point(110, y), Width = 215 };
+            Controls.Add(new Label { Text = names[i], Location = UI.P(12, y + 3), Size = UI.Z(95, 22) });
+            box[i] = new TextBox { Text = vals[i], Location = UI.P(110, y), Width = UI.S(215) };
             Controls.Add(box[i]);
             y += 32;
             if (i == 0)
             {
                 dhcp.Text = "自動取得 (DHCP)";
-                dhcp.SetBounds(110, y, 215, 24);
+                dhcp.SetBounds(UI.S(110), UI.S(y), UI.S(215), UI.S(24));
                 Controls.Add(dhcp);
                 y += 30;
             }
         }
         dhcp.CheckedChanged += delegate { for (int i = 1; i <= 3; i++) box[i].Enabled = !dhcp.Checked; };
         dhcp.Checked = p.Dhcp;
-        Button ok = new Button { Text = "保存", Location = new Point(145, 256), Size = new Size(85, 30) };
-        Button cancel = new Button { Text = "キャンセル", Location = new Point(236, 256), Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
+        Button ok = new Button { Text = "保存", Location = UI.P(145, 256), Size = UI.Z(85, 30) };
+        Button cancel = new Button { Text = "キャンセル", Location = UI.P(236, 256), Size = UI.Z(90, 30), DialogResult = DialogResult.Cancel };
         ok.Click += delegate { Save(); };
         Controls.Add(ok);
         Controls.Add(cancel);
@@ -337,16 +470,16 @@ public class NameForm : Form
     public NameForm(string name)
     {
         Text = "名前を変更";
-        Font = new Font("Yu Gothic UI", 10);
+        UI.Setup(this);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(320, 94);
-        Box.SetBounds(12, 14, 296, 26);
+        ClientSize = UI.Z(320, 94);
+        Box.SetBounds(UI.S(12), UI.S(14), UI.S(296), UI.S(26));
         Box.Text = name;
         Box.SelectAll();
-        Button ok = new Button { Text = "保存", Location = new Point(127, 52), Size = new Size(85, 30), DialogResult = DialogResult.OK };
-        Button cancel = new Button { Text = "キャンセル", Location = new Point(218, 52), Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
+        Button ok = new Button { Text = "保存", Location = UI.P(127, 52), Size = UI.Z(85, 30), DialogResult = DialogResult.OK };
+        Button cancel = new Button { Text = "キャンセル", Location = UI.P(218, 52), Size = UI.Z(90, 30), DialogResult = DialogResult.Cancel };
         Box.TextChanged += delegate { ok.Enabled = Box.Text.Trim() != ""; };
         Controls.AddRange(new Control[] { Box, ok, cancel });
         AcceptButton = ok;
@@ -357,12 +490,11 @@ public class NameForm : Form
 public class MainForm : Form
 {
     const string App = "IP切替";
-    readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles.xml");
     Config cfg;
     NetworkInterface[] adapters = new NetworkInterface[0];
-    NetworkInterface undoAdapter;
+    string undoId;
     NetState undoState;
-    bool loading;
+    bool loading, busy, closeLater;
     int editIndex;
 
     readonly ComboBox combo = new ComboBox();
@@ -370,56 +502,77 @@ public class MainForm : Form
     readonly FlowLayoutPanel flow = new FlowLayoutPanel();
     readonly Button undo, update;
     readonly System.Windows.Forms.Timer daily = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer netTimer = new System.Windows.Forms.Timer();
     bool checking;
     readonly NotifyIcon tray = new NotifyIcon();
     readonly ContextMenuStrip trayMenu = new ContextMenuStrip(), editMenu = new ContextMenuStrip();
 
     public MainForm()
     {
-        cfg = LoadConfig();
+        string notice;
+        cfg = Store.Load(out notice);
         Text = App + "  v" + Updater.Current;
-        Font = new Font("Yu Gothic UI", 10);
-        ClientSize = new Size(344, 520);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
+        UI.Setup(this);
+        ClientSize = UI.Z(344, 520);
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = cfg.TopMost;
 
         combo.DropDownStyle = ComboBoxStyle.DropDownList;
-        combo.SetBounds(10, 10, 254, 28);
+        combo.SetBounds(UI.S(10), UI.S(10), UI.S(254), UI.S(28));
         combo.SelectedIndexChanged += delegate
         {
-            if (loading) return;
+            if (loading || combo.SelectedIndex < 0) return;
             cfg.AdapterId = adapters[combo.SelectedIndex].Id;
             SaveConfig();
             ShowCurrent();
         };
-        current.SetBounds(10, 44, 324, 84);
+        current.SetBounds(UI.S(10), UI.S(44), UI.S(324), UI.S(84));
         current.BorderStyle = BorderStyle.FixedSingle;
         current.BackColor = Color.White;
         current.AutoEllipsis = true;
-        flow.SetBounds(10, 136, 330, 256);
+        flow.SetBounds(UI.S(10), UI.S(136), UI.S(330), UI.S(256));
         flow.FlowDirection = FlowDirection.TopDown;
         flow.WrapContents = false;
         flow.AutoScroll = true;
-        status.SetBounds(10, 396, 324, 42);
+        status.SetBounds(UI.S(10), UI.S(396), UI.S(324), UI.S(42));
         status.Text = "ボタンを右クリックすると、名前の変更・編集・削除ができます。";
         Controls.AddRange(new Control[] { combo, current, flow, status });
 
         MakeButton("再読込", 270, 9, 64, 28, RefreshAdapters);
         MakeButton("追加", 10, 442, 80, 32, delegate { AddProfile(new Profile { Mask = "255.255.255.0" }); });
         MakeButton("今の設定を登録", 96, 442, 136, 32, Capture_);
-        undo = MakeButton("元に戻す", 238, 442, 96, 32, delegate { Switch(undoAdapter, undoState, "直前の設定"); });
+        undo = MakeButton("元に戻す", 238, 442, 96, 32, delegate { Switch(undoId, undoState, "直前の設定", null); });
         CheckBox top = new CheckBox { Text = "常に手前に表示", Checked = cfg.TopMost };
-        top.SetBounds(12, 484, 200, 26);
+        top.SetBounds(UI.S(12), UI.S(484), UI.S(200), UI.S(26));
         top.CheckedChanged += delegate { TopMost = cfg.TopMost = top.Checked; SaveConfig(); };
         Controls.Add(top);
         update = MakeButton("更新を確認", 218, 480, 116, 32, delegate { CheckUpdate(true); });
         daily.Interval = 24 * 60 * 60 * 1000;
         daily.Tick += delegate { if (cfg.AutoUpdate) CheckUpdate(false); };
         daily.Start();
+        // 縦にだけ伸ばせるようにし、登録が多くても一度に見えるようにする
+        flow.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+        foreach (Control c in Controls)
+            if (c.Top > flow.Top) c.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        int room = Screen.PrimaryScreen.WorkingArea.Height;
+        MinimumSize = new Size(Width, Math.Min(Height - UI.S(130), room));
+        MaximumSize = new Size(Width, 10000);
+        if (Height > room) Height = room;
+
+        // ケーブルの抜き差しなどでネットワークが変わったら、少し待って表示を合わせる
+        netTimer.Interval = 1000;
+        netTimer.Tick += delegate
+        {
+            if (busy || combo.DroppedDown) return;
+            netTimer.Stop();
+            RefreshAdapters();
+        };
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+
         Shown += delegate
         {
+            if (notice != null) MessageBox.Show(this, notice, App);
             Updater.CleanUp();
             if (cfg.AutoUpdate) CheckUpdate(false);
         };
@@ -439,14 +592,20 @@ public class MainForm : Form
             ShowProfiles();
         };
 
-        Icon = SystemIcons.Application;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         tray.Icon = Icon;
         tray.Text = App;
         tray.ContextMenuStrip = trayMenu;
         tray.DoubleClick += delegate { Open(); };
         tray.Visible = true;
         Resize += delegate { if (WindowState == FormWindowState.Minimized) Hide(); };
-        FormClosed += delegate { tray.Visible = false; tray.Dispose(); };
+        FormClosing += delegate(object o, FormClosingEventArgs e)
+        {
+            // 設定の途中で終了すると中途半端な状態が残るため、終わってから閉じる
+            if (!busy || e.CloseReason == CloseReason.WindowsShutDown) return;
+            e.Cancel = closeLater = true;
+        };
+        FormClosed += delegate { NetworkChange.NetworkAddressChanged -= OnNetworkChanged; tray.Visible = false; tray.Dispose(); };
 
         ShowProfiles();
         RefreshAdapters();
@@ -455,38 +614,30 @@ public class MainForm : Form
     Button MakeButton(string text, int x, int y, int w, int h, Action act)
     {
         Button b = new Button { Text = text };
-        b.SetBounds(x, y, w, h);
+        b.SetBounds(UI.S(x), UI.S(y), UI.S(w), UI.S(h));
         b.Click += delegate { act(); };
         Controls.Add(b);
         return b;
     }
 
-    Config LoadConfig()
+    void OnNetworkChanged(object sender, EventArgs e)
     {
-        if (File.Exists(path))
-            using (StreamReader r = new StreamReader(path, Encoding.UTF8))
-                return (Config)new XmlSerializer(typeof(Config)).Deserialize(r);
-        Config c = new Config();
-        c.Profiles.Add(new Profile { Name = "自動取得", Dhcp = true });
-        return c;
+        try { BeginInvoke((Action)delegate { netTimer.Stop(); netTimer.Start(); }); }
+        catch (InvalidOperationException) { } // 起動直後か終了中
     }
 
     void SaveConfig()
     {
-        try
-        {
-            using (StreamWriter w = new StreamWriter(path, false, Encoding.UTF8))
-                new XmlSerializer(typeof(Config)).Serialize(w, cfg);
-        }
+        try { Store.Save(cfg); }
         catch (Exception e) { MessageBox.Show("設定を保存できません。\r\n" + e.Message, App); }
     }
 
-    void Open()
+    public void Open()
     {
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
-        RefreshAdapters();
+        if (!busy) RefreshAdapters();
     }
 
     Profile Edit(Profile p)
@@ -544,7 +695,10 @@ public class MainForm : Form
         combo.Items.Clear();
         foreach (NetworkInterface a in adapters)
             combo.Items.Add(a.Name + (a.OperationalStatus == OperationalStatus.Up ? "  [接続中]" : "  [未接続]"));
-        if (adapters.Length > 0) combo.SelectedIndex = Math.Max(0, Array.FindIndex(adapters, a => a.Id == cfg.AdapterId));
+        // 前回のアダプターがないときは、別のものを誤って変えないよう未選択にする
+        int i = Array.FindIndex(adapters, a => a.Id == cfg.AdapterId);
+        if (cfg.AdapterId == "" && adapters.Length > 0) i = Math.Max(0, Array.FindIndex(adapters, a => a.GetIPProperties().GatewayAddresses.Count > 0));
+        combo.SelectedIndex = i;
         loading = false;
         ShowCurrent();
     }
@@ -557,8 +711,12 @@ public class MainForm : Form
 
     void ShowCurrent()
     {
-        undo.Enabled = undoState != null;
-        if (combo.SelectedIndex < 0) { current.Text = "アダプターが見つかりません"; return; }
+        undo.Enabled = undoState != null && !busy;
+        if (combo.SelectedIndex < 0)
+        {
+            current.Text = adapters.Length == 0 ? "アダプターが見つかりません。" : "前回選んだアダプターが見つかりません。\r\n接続を確認するか、上の欄から選び直してください。";
+            return;
+        }
         try
         {
             NetworkInterface a = adapters[combo.SelectedIndex];
@@ -579,13 +737,12 @@ public class MainForm : Form
         {
             Profile p = cfg.Profiles[i];
             string sub = p.Dhcp ? "DHCP" : p.Ip;
-            Button b = new Button { Text = p.Name.Replace("&", "&&") + "\r\n" + sub, Size = new Size(300, 56), Tag = i, ContextMenuStrip = editMenu };
-            b.Click += delegate { Use(p); };
+            Button b = new Button { Text = p.Name.Replace("&", "&&") + "\r\n" + sub, Size = UI.Z(300, 56), Tag = i, ContextMenuStrip = editMenu };
+            b.Click += delegate { Use(p, null); };
             flow.Controls.Add(b);
             trayMenu.Items.Add(p.Name.Replace("&", "&&") + "  (" + sub + ")").Click += delegate
             {
-                Use(p);
-                tray.ShowBalloonTip(3000, App, status.Text, ToolTipIcon.Info);
+                Use(p, delegate { tray.ShowBalloonTip(3000, App, status.Text, ToolTipIcon.Info); });
             };
         }
         trayMenu.Items.Add(new ToolStripSeparator());
@@ -664,73 +821,67 @@ public class MainForm : Form
         });
     }
 
-    void Use(Profile p)
+    void Use(Profile p, Action done)
     {
+        if (busy) return;
         if (combo.SelectedIndex < 0) { MessageBox.Show("アダプターを選んでください。", App); return; }
         string e = Core.Check(p);
         if (e != null) { MessageBox.Show("「" + p.Name + "」: " + e, App); return; }
-        Switch(adapters[combo.SelectedIndex], Core.ToState(p), p.Name);
+        if (SystemInformation.TerminalServerSession && MessageBox.Show("リモート接続で操作しています。切り替えると接続が切れ、戻せなくなるおそれがあります。\r\nそれでも切り替えますか。",
+            App, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        Switch(adapters[combo.SelectedIndex].Id, Core.ToState(p), p.Name, done);
     }
 
-    void Say(string text, Color c) { status.ForeColor = c; status.Text = text; Refresh(); }
+    void Say(string text, Color c) { status.ForeColor = c; status.Text = text; }
 
-    void Switch(NetworkInterface a, NetState s, string label)
+    void SetBusy(bool on)
     {
-        Cursor = Cursors.WaitCursor;
+        busy = on;
+        flow.Enabled = combo.Enabled = !on;
+        UseWaitCursor = on;
+        undo.Enabled = undoState != null && !on;
+    }
+
+    void Switch(string id, NetState s, string label, Action done)
+    {
+        if (busy) return;
+        SetBusy(true);
         Say("切り替え中: " + label, Color.DimGray);
         NetState before = null;
-        try
+        bool applied = false, restored = false;
+        Core.Result result = Core.Result.Unknown;
+        Background(delegate
         {
-            before = Core.Read(a.Id);
-            Core.Apply(a, s);
-            undoAdapter = a;
-            undoState = before;
-            WaitResult(a.Id, s, label);
-        }
-        catch (Exception e)
-        {
-            string m = "切り替えに失敗しました。\r\n\r\n" + e.Message;
-            if (before != null)
+            before = Core.Read(id);
+            try { Core.Apply(id, s); }
+            catch (Exception)
             {
-                try { Core.Apply(a, before); m += "\r\n\r\n元の設定に戻しました。"; }
-                catch (Exception) { m += "\r\n\r\n元の設定にも戻せませんでした。Windowsのネットワーク設定を確認してください。"; }
+                try { Core.Apply(id, before); restored = true; }
+                catch (Exception) { }
+                throw;
             }
-            Say("切り替えに失敗しました。", Color.Firebrick);
-            MessageBox.Show(m, App, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally { Cursor = Cursors.Default; ShowCurrent(); }
-    }
-
-    // 最大6秒、アドレスが確定するのを待つ
-    void WaitResult(string id, NetState s, string label)
-    {
-        for (int t = 0; t < 12; t++)
+            applied = true;
+            result = Core.Wait(id, s);
+        }, delegate(Exception e)
         {
-            Thread.Sleep(500);
-            NetworkInterface n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Id == id);
-            if (n == null || n.OperationalStatus != OperationalStatus.Up)
+            // 戻せなかったときも「元に戻す」でやり直せるように残す
+            if (before != null && !restored) { undoId = id; undoState = before; }
+            SetBusy(false);
+            RefreshAdapters();
+            if (closeLater) { Close(); return; }
+            if (e != null && !applied)
             {
-                if (t < 4) continue; // 切り替え直後の一時的な切断を待つ
-                Say("設定しましたが、アダプターは未接続です。", Color.Firebrick);
+                Say("切り替えに失敗しました。", Color.Firebrick);
+                MessageBox.Show("切り替えに失敗しました。\r\n\r\n" + e.Message + (before == null ? "" : restored ? "\r\n\r\n元の設定に戻しました。"
+                    : "\r\n\r\n元の設定にも戻せませんでした。「元に戻す」を押すか、Windowsのネットワーク設定を確認してください。"), App, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-            foreach (UnicastIPAddressInformation u in n.GetIPProperties().UnicastAddresses)
-            {
-                if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                if (s.Dhcp ? u.PrefixOrigin != PrefixOrigin.Dhcp : u.Address.ToString() != s.Ips[0]) continue;
-                if (u.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Duplicate)
-                {
-                    Say("このIPは他の機器が使用中です。「元に戻す」を押してください。", Color.Firebrick);
-                    return;
-                }
-                if (u.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Preferred)
-                {
-                    Say("切り替えました: " + label, Color.DarkGreen);
-                    return;
-                }
-            }
-        }
-        Say("設定しましたが、IPの確定を確認できていません。", Color.Firebrick);
+            if (result == Core.Result.Ok) Say("切り替えました: " + label, Color.DarkGreen);
+            else if (result == Core.Result.Duplicate) Say("このIPは他の機器が使用中です。「元に戻す」を押してください。", Color.Firebrick);
+            else if (result == Core.Result.Down) Say("設定しましたが、アダプターは未接続です。", Color.Firebrick);
+            else Say(s.Dhcp ? "自動取得にしましたが、IPアドレスを取得できていません。" : "設定しましたが、IPの確定を確認できていません。", Color.Firebrick);
+            if (done != null) done();
+        });
     }
 }
 
@@ -741,13 +892,27 @@ public static class Program
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        MainForm f;
-        try { f = new MainForm(); }
-        catch (Exception e)
+        bool first;
+        // 二重に起動すると互いの設定を上書きするため、2つ目は1つ目の画面を開いて終わる
+        using (Mutex m = new Mutex(false, "IPSwitcher", out first))
+        using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, "IPSwitcher.Show"))
         {
-            MessageBox.Show("起動できません。profiles.xml が壊れている場合は、別名に変えてから起動してください。\r\n" + e.Message, "IP切替");
-            return;
+            if (!first) { show.Set(); return; }
+            UI.Init();
+            MainForm f;
+            try { f = new MainForm(); }
+            catch (Exception e)
+            {
+                MessageBox.Show("起動できません。\r\n" + e.Message, "IP切替");
+                return;
+            }
+            RegisteredWaitHandle w = ThreadPool.RegisterWaitForSingleObject(show, delegate
+            {
+                try { f.BeginInvoke((Action)f.Open); }
+                catch (InvalidOperationException) { } // 起動直後か終了中
+            }, null, -1, false);
+            Application.Run(f);
+            w.Unregister(null);
         }
-        Application.Run(f);
     }
 }
