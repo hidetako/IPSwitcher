@@ -1,0 +1,103 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cmd /c build.bat ci
+      - name: Build tests
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /main:Tests /out:bin\Tests.exe /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Web.Extensions.dll tests\Tests.cs src\IPSwitcher.cs
+          exit $LASTEXITCODE
+      - name: Logic tests
+        run: bin\Tests.exe logic; exit $LASTEXITCODE
+      - name: Switch IP on a spare virtual adapter
+        run: |
+          $main = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).InterfaceAlias
+          Get-NetAdapter | Format-Table Name, Status, InterfaceDescription
+          $spare = Get-NetAdapter | Where-Object { $_.Name -ne $main -and $_.Status -eq 'Up' } | Select-Object -First 1
+          if (-not $spare) { throw 'No spare adapter to test with' }
+          bin\Tests.exe net $spare.Name
+          exit $LASTEXITCODE
+      - name: Screenshots
+        run: bin\Tests.exe shots shots; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
+      - name: Build installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc installer\IPSwitcher.iss
+          exit $LASTEXITCODE
+      - name: Install, reinstall and uninstall
+        run: |
+          $setup = (Get-Item dist\IPSwitcher-Setup-*.exe).FullName
+          $app = "$env:ProgramFiles\IPSwitcher"
+          function Run($file, $arguments) {
+            $p = Start-Process $file $arguments -PassThru
+            if (-not $p.WaitForExit(120000)) { throw "timeout: $file" }
+            if ($p.ExitCode) { throw "exit code $($p.ExitCode): $file" }
+          }
+          Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          Set-Content "$app\profiles.xml" '<Config><AutoUpdate>false</AutoUpdate><Profiles><Profile><Name>keep</Name><Dhcp>true</Dhcp></Profile></Profiles></Config>'
+          Run $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /relaunch=1'
+          Start-Sleep 5
+          if (-not (Get-Process IPSwitcher -ErrorAction SilentlyContinue)) { throw 'app was not relaunched' }
+          if (-not (Select-String -Path "$app\profiles.xml" -Pattern keep -Quiet)) { throw 'settings were lost' }
+          Run $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART'
+          if (Get-Process IPSwitcher -ErrorAction SilentlyContinue) { throw 'running app was not closed' }
+          Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          Start-Sleep 3
+          if (Test-Path "$app\IPSwitcher.exe") { throw 'app was not removed' }
+          if (-not (Test-Path "$app\profiles.xml")) { throw 'settings should be kept by default' }
+          'all ok'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $setup = "dist\IPSwitcher-Setup-$($tag.Substring(1)).exe"
+          if (-not (Test-Path $setup)) { throw "Tag $tag does not match the app version" }
+          gh release create $tag $setup docs\IPSwitcher-manual.pdf --title "IP切替 $tag" --notes-file "docs/release-notes/$tag.md"
+          exit $LASTEXITCODE
+  update:
+    # 公開したリリースに対して、アプリの更新処理をそのまま実行する
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update from the published release
+        run: |
+          mkdir bin | Out-Null
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /main:Tests /out:bin\Tests.exe /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Web.Extensions.dll tests\Tests.cs src\IPSwitcher.cs
+          bin\Tests.exe update
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 5
+          $v = (Get-Item "$env:ProgramFiles\IPSwitcher\IPSwitcher.exe").VersionInfo.FileVersion
+          "installed $v"
+          if ($v -ne "$($env:GITHUB_REF_NAME.Substring(1)).0") { throw 'wrong version' }
+          if (-not (Get-Process IPSwitcher -ErrorAction SilentlyContinue)) { throw 'app was not relaunched' }
