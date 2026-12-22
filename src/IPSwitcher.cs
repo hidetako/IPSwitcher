@@ -271,7 +271,7 @@ public static class Store
                 {
                     Config b = Read(Backup);
                     notice = "設定ファイルが壊れていたため、1つ前に保存した内容に戻しました。登録内容を確認してください。";
-                    File.Delete(Main); // 次の保存で、壊れたファイルが控えにならないようにする
+                    File.Copy(Backup, Main, true);
                     return b;
                 }
                 catch (InvalidOperationException) { }

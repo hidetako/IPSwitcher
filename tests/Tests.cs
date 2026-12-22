@@ -140,6 +140,8 @@ static class Tests
         File.WriteAllText(Cfg, "<Config><Adap");
         Eq("one", Store.Load(out notice).AdapterId, "broken file falls back to the backup");
         Eq(true, notice != null, "user is told");
+        Eq("one", Store.Load(out notice).AdapterId, "recovery is kept for the next start");
+        Eq(null, notice, "told only once");
         File.WriteAllText(Cfg, "");
         File.WriteAllText(Cfg + ".bak", "x");
         Eq(1, Store.Load(out notice).Profiles.Count, "both broken: defaults");

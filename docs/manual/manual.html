@@ -9,12 +9,12 @@ p{margin:1.5mm 0}ol,ul{margin:1.5mm 0;padding-left:6.5mm}li{margin:.8mm 0;break-
 table{border-collapse:collapse;width:100%;margin:2mm 0;font-size:11pt;line-height:1.5}th,td{border:.6pt solid #999;padding:1.6mm 2.5mm;text-align:left;vertical-align:top}th{background:#e9eff5;white-space:nowrap}tr{break-inside:avoid}
 .row{display:flex;gap:7mm;align-items:flex-start;break-inside:avoid}.row>div{flex:1}
 figure{margin:0;flex:none}img{display:block;border:.6pt solid #888}figcaption{font-size:9pt;color:#555;margin-top:1mm}
-code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{white-space:nowrap}</style>
-<h1>IP切替 取扱説明書</h1><p class="sub">Windows用 IPアドレス切り替えアプリ　／　v1.0.0　2026年12月22日</p>
+code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{white-space:nowrap}td{font-size:10.5pt}</style>
+<h1>IP切替 取扱説明書</h1><p class="sub">Windows用 IPアドレス切り替えアプリ　／　v1.1.0　2026年12月22日</p>
 <p>登録しておいたIPアドレスの設定を、ボタン1つで切り替えるアプリです。固定IPと自動取得（DHCP）のどちらも登録できます。</p>
 <div class="warn"><b class="t">使う前に必ずお読みください</b><ul>
 <li>切り替え中は通信が一瞬切れます。電子カルテ端末など、止まると困るPCでは使わないでください。</li>
-<li>リモート接続で操作しているPCでは使わないでください。接続が切れ、戻せなくなるおそれがあります。</li>
+<li>リモート接続で操作しているPCでは使わないでください。接続が切れ、戻せなくなるおそれがあります（Windowsのリモートデスクトップの場合は確認画面が出ます）。</li>
 <li>固定IPは、空いている番号であることをネットワークの管理担当に確認してから登録してください。重複すると、相手の機器の通信も止まることがあります。</li>
 <li>初めて使うときは、止まっても困らないPCで動作を確かめてください。</li></ul></div>
 <h2>1. インストールする</h2><ol>
@@ -27,9 +27,9 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <h2 class="pb">3. 画面の見かた</h2>
 <div class="row"><figure><img src="main.png" style="width:62mm"><figcaption>画面の例（名前とIPアドレスは架空です）</figcaption></figure><div>
 <p><b>上部の選択欄</b><br>設定を変えるアダプター（有線LAN、Wi-Fiなど）を選びます。</p>
-<p><b>再読込</b><br>アダプターの一覧と、現在の設定を読み直します。</p>
+<p><b>再読込</b><br>アダプターの一覧と現在の設定を読み直します。ケーブルの抜き差しなどでは自動で変わります。</p>
 <p><b>白い枠</b><br>現在の設定です。GWはゲートウェイを表します。</p>
-<p><b>名前のついたボタン</b><br>押すと、その設定に切り替わります。</p>
+<p><b>名前のついたボタン</b><br>押すと、その設定に切り替わります。画面の下端を引くと縦に伸ばせます。</p>
 <p><b>ボタン下のメッセージ</b><br>切り替えの結果が出ます。</p>
 <p><b>元に戻す</b><br>直前の切り替えの前の設定に戻します。</p>
 <p><b>常に手前に表示</b><br>他のウィンドウより前に表示し続けます。</p><p><b>更新を確認</b><br>アプリの新しい版があるか調べます。</p></div></div>
@@ -43,7 +43,7 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <tr><td>サブネット</td><td>必須。255.255.255.0 または 24 のどちらの書き方でも入力できます。</td></tr>
 <tr><td>ゲートウェイ</td><td>不要なら空欄。空欄の場合、通常はインターネットなど外部につながりません。</td></tr>
 <tr><td>DNS 1・DNS 2</td><td>不要なら空欄。自動取得の場合、空欄ならDNSも自動取得します。</td></tr></table>
-<h2>5. 切り替える</h2><ol><li>選択欄のアダプターが正しいことを確認します。</li><li>切り替えたい設定のボタンを押します。</li><li>「切り替えました」と緑色で表示されたら完了です。確定まで数秒かかることがあります。</li></ol>
+<h2>5. 切り替える</h2><ol><li>選択欄のアダプターが正しいことを確認します。</li><li>切り替えたい設定のボタンを押します。</li><li>「切り替えました」と緑色で表示されたら完了です。固定IPで数秒、自動取得では20秒ほどかかることがあります。</li></ol>
 <p>元の状態に戻すときは「元に戻す」を押します。この記録はアプリを終了すると消えるため、終了後は「4」で控えた設定のボタンで戻してください。</p>
 <h2>6. 名前の変更・編集・削除</h2><p>設定のボタンを右クリックして選びます。</p><ul><li><b>名前を変更</b>：ボタンの名前だけを変えます。</li><li><b>編集</b>：IPアドレスなどの内容を変えます。変更は、次にボタンを押したときに反映されます。</li><li><b>削除</b>：登録を消します。PCの現在のIPアドレスは変わりません。</li></ul>
 <h2>7. 小さくして使う・終了する</h2><ul><li>最小化すると、画面右下（通知領域）のアイコンになります。見えないときは「＾」を押してください。</li><li>アイコンを右クリックすると、設定の切り替えと終了ができます。ダブルクリックするとウィンドウが開きます。</li><li>ウィンドウの「×」を押すとアプリが終了します。切り替えたIPアドレスはそのまま残ります。</li></ul>
@@ -52,11 +52,13 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <tr><td>このIPは他の機器が使用中です</td><td>すぐに「元に戻す」を押し、空いている番号を確認してください。</td></tr>
 <tr><td>アダプターは未接続です</td><td>LANケーブルやWi-Fiの接続と、選択欄のアダプターを確認してください。</td></tr>
 <tr><td>IPの確定を確認できていません</td><td>数秒待って「再読込」を押し、白い枠のIPを確認してください。変わらなければ「元に戻す」を押します。</td></tr>
+<tr><td>IPアドレスを取得できていません</td><td>自動取得に対応したネットワークかを確認してください。少し待ってから「再読込」を押します。</td></tr>
+<tr><td>前回選んだアダプターが見つかりません</td><td>LANアダプターを接続し直すか、上の選択欄から使うものを選び直してください。</td></tr>
 <tr><td>切り替えに失敗しました</td><td>表示された文面を控えてください。「元の設定に戻しました」と出ていれば、設定は元のままです。</td></tr>
 <tr><td>切り替え後、通信できない</td><td>「元に戻す」を押し、ゲートウェイとDNSの内容を確認してください。</td></tr>
 <tr><td>アダプターが一覧に出ない</td><td>接続し直してから「再読込」を押してください。</td></tr>
 <tr><td>更新を確認できませんでした</td><td>インターネットにつながる設定に切り替えてから、もう一度「更新を確認」を押してください。</td></tr>
-<tr><td>profiles.xml が壊れていると出る</td><td><code>C:\Program Files\IPSwitcher</code> の <code>profiles.xml</code> の名前を変えてから起動してください。登録は最初からになります。</td></tr></table>
+<tr><td>設定ファイルが壊れていた</td><td>1つ前に保存した内容か、初期状態に戻っています。登録内容を確認し、足りないものを登録し直してください。</td></tr></table>
 <div style="break-inside:avoid"><h3>アプリが使えないときに、手動で自動取得へ戻す方法（Windows 11）</h3><p>「設定」→「ネットワークとインターネット」→「イーサネット」（Wi-Fiの場合は接続中のネットワークのプロパティ）→「IP割り当て」の「編集」→「自動 (DHCP)」→「保存」。元が固定IPだったPCでは、控えておいた値を手動で入れてください。</p></div>
 <h2>9. 新しい版への更新</h2><ul>
 <li>起動時と、起動中は24時間ごとに、GitHubの配布ページに新しい版があるか自動で確認します。確認のためにインターネットへ接続しますが、登録内容やIPアドレスの設定は送りません。</li>
