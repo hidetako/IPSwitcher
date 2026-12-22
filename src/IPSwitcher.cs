@@ -153,7 +153,7 @@ public static class Core
     {
         using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\" + id))
         {
-            if (k == null) throw new Exception("アダプターの設定が見つかりません。「更新」を押してください。");
+            if (k == null) throw new Exception("アダプターの設定が見つかりません。「再読込」を押してください。");
             NetState s = new NetState();
             s.Dhcp = Convert.ToInt32(k.GetValue("EnableDHCP", 0)) == 1;
             s.Ips = Clean(k.GetValue("IPAddress"));
@@ -406,7 +406,7 @@ public class MainForm : Form
         status.Text = "ボタンを右クリックすると、名前の変更・編集・削除ができます。";
         Controls.AddRange(new Control[] { combo, current, flow, status });
 
-        MakeButton("更新", 270, 9, 64, 28, RefreshAdapters);
+        MakeButton("再読込", 270, 9, 64, 28, RefreshAdapters);
         MakeButton("追加", 10, 442, 80, 32, delegate { AddProfile(new Profile { Mask = "255.255.255.0" }); });
         MakeButton("今の設定を登録", 96, 442, 136, 32, Capture_);
         undo = MakeButton("元に戻す", 238, 442, 96, 32, delegate { Switch(undoAdapter, undoState, "直前の設定"); });
