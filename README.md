@@ -19,6 +19,7 @@
 
 1. `src/IPSwitcher.cs` の `AssemblyVersion` と `AssemblyFileVersion` を上げる(例: `1.1.0.0`)
 2. `docs/release-notes/v1.1.0.md` に変更点を書く
-3. `main` にpushし、`v1.1.0` のタグをpushする
+3. `main` にpushする
+4. GitHubの Actions → build → Run workflow で「リリースとして公開する」にチェックを入れて実行する
 
-テストに通ると、インストーラーと説明書がリリースに登録されます。利用者のアプリには次の確認時に更新の案内が出ます。
+テストに通ると、タグが作られ、インストーラーと説明書がリリースに登録されます。利用者のアプリには次の確認時に更新の案内が出ます。

@@ -2,8 +2,12 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release:
+        description: テストに通ったらリリースとして公開する
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -71,19 +75,18 @@ jobs:
           name: installer
           path: dist
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $setup = "dist\IPSwitcher-Setup-$($tag.Substring(1)).exe"
-          if (-not (Test-Path $setup)) { throw "Tag $tag does not match the app version" }
-          gh release create $tag $setup docs\IPSwitcher-manual.pdf --title "IP切替 $tag" --notes-file "docs/release-notes/$tag.md"
+          $setup = Get-Item dist\IPSwitcher-Setup-*.exe
+          $tag = 'v' + ($setup.BaseName -replace '^IPSwitcher-Setup-', '')
+          gh release create $tag $setup.FullName docs\IPSwitcher-manual.pdf --target $env:GITHUB_SHA --title "IP切替 $tag" --notes-file "docs/release-notes/$tag.md"
           exit $LASTEXITCODE
   update:
     # 公開したリリースに対して、アプリの更新処理をそのまま実行する
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     defaults:
       run:
@@ -99,5 +102,6 @@ jobs:
           Start-Sleep 5
           $v = (Get-Item "$env:ProgramFiles\IPSwitcher\IPSwitcher.exe").VersionInfo.FileVersion
           "installed $v"
-          if ($v -ne "$($env:GITHUB_REF_NAME.Substring(1)).0") { throw 'wrong version' }
+          $want = [regex]::Match((Get-Content src\IPSwitcher.cs -Raw), 'AssemblyFileVersion\("([\d.]+)"\)').Groups[1].Value
+          if ($v -ne $want) { throw "wrong version: want $want" }
           if (-not (Get-Process IPSwitcher -ErrorAction SilentlyContinue)) { throw 'app was not relaunched' }
