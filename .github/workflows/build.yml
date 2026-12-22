@@ -28,7 +28,7 @@ jobs:
         run: |
           $main = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).InterfaceAlias
           Get-NetAdapter | Format-Table Name, Status, InterfaceDescription
-          $spare = Get-NetAdapter | Where-Object { $_.Name -ne $main -and $_.Status -eq 'Up' } | Select-Object -First 1
+          $spare = Get-NetAdapter | Where-Object { $_.Name -ne $main -and $_.Status -eq 'Up' -and (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue) } | Select-Object -First 1
           if (-not $spare) { throw 'No spare adapter to test with' }
           bin\Tests.exe net $spare.Name
           exit $LASTEXITCODE
