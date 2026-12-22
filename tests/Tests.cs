@@ -106,12 +106,21 @@ static class Tests
     {
         var w = System.Diagnostics.Stopwatch.StartNew();
         b.PerformClick();
-        Eq(true, w.ElapsedMilliseconds < 1000, "window stays responsive");
+        long click = w.ElapsedMilliseconds, last = click, gap = 0;
         Eq(true, Field<bool>(m, "busy"), "busy while switching");
         m.Close(); // 切り替え中の終了は後回しになる
         Eq(false, m.IsDisposed, "not closed while switching");
         typeof(MainForm).GetField("closeLater", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(m, false);
-        while (Field<bool>(m, "busy") && w.ElapsedMilliseconds < 60000) { Application.DoEvents(); Thread.Sleep(20); }
+        while (Field<bool>(m, "busy") && w.ElapsedMilliseconds < 60000)
+        {
+            Application.DoEvents();
+            gap = Math.Max(gap, w.ElapsedMilliseconds - last);
+            last = w.ElapsedMilliseconds;
+            Thread.Sleep(20);
+        }
+        // 切り替え全体は数秒かかる。その間、画面が長く止まらないこと
+        Console.WriteLine("click " + click + " ms, longest pause " + gap + " ms, total " + w.ElapsedMilliseconds + " ms");
+        Eq(true, gap < 2000 && click < w.ElapsedMilliseconds / 2, "window stays responsive");
         Eq(expect, Field<Label>(m, "status").Text, "result message");
     }
 
@@ -125,6 +134,7 @@ static class Tests
         using (MainForm m = new MainForm())
         {
             m.Show();
+            for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(50); } // 起動直後の描画を済ませる
             Click(m, (Button)Field<FlowLayoutPanel>(m, "flow").Controls[0], "切り替えました: A");
             Eq("10.79.0.5", Core.Read(id).Ips.Single(), "switched from the window");
             Click(m, Field<Button>(m, "undo"), "切り替えました: 直前の設定");

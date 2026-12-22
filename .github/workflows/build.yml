@@ -36,7 +36,7 @@ jobs:
           if (-not $spare) { throw 'No spare adapter to test with' }
           bin\Tests.exe net $spare.Name
           if ($LASTEXITCODE) { exit 1 }
-          bin\Tests.exe gui $spare.Name
+          1..5 | ForEach-Object { bin\Tests.exe gui $spare.Name; if ($LASTEXITCODE) { exit 1 } }
           exit $LASTEXITCODE
       - name: Screenshots
         run: bin\Tests.exe shots shots; exit $LASTEXITCODE
