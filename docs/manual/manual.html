@@ -2,7 +2,7 @@
 @page{size:A4;margin:17mm 18mm 18mm;@bottom-center{content:counter(page) " / " counter(pages);font:9pt "Noto Sans CJK JP";color:#555}}
 body{font:11pt/1.65 "Noto Sans CJK JP";color:#1b1b1b;margin:0}
 h1{font-size:23pt;margin:0;line-height:1.3}.sub{color:#555;margin:0 0 5mm}
-h2{font-size:14.5pt;border-bottom:1.5pt solid #1f4e79;color:#1f4e79;margin:7mm 0 2.5mm;padding-bottom:1mm;break-after:avoid}
+tr{break-inside:avoid}h2{font-size:14.5pt;border-bottom:1.5pt solid #1f4e79;color:#1f4e79;margin:5.5mm 0 2mm;padding-bottom:1mm;break-after:avoid}
 h3{font-size:11.5pt;margin:4mm 0 1mm;break-after:avoid}
 p{margin:1.5mm 0}ol,ul{margin:1.5mm 0;padding-left:6.5mm}li{margin:.8mm 0;break-inside:avoid}
 .warn{border:1.2pt solid #b3261e;padding:2.5mm 4mm;margin:4mm 0;break-inside:avoid}.warn b.t{color:#b3261e}
@@ -25,7 +25,7 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <h2>2. 起動する</h2><ol><li>スタートメニュー（またはデスクトップ）の「IP切替」を開きます。</li>
 <li>管理者の確認画面で「はい」を選びます。IPアドレスの変更に必要なため、起動のたびに表示されます。</li></ol>
 <h2 class="pb">3. 画面の見かた</h2>
-<div class="row"><figure><img src="main.png" style="width:74mm"><figcaption>画面の例（名前とIPアドレスは架空です）</figcaption></figure><div>
+<div class="row"><figure><img src="main.png" style="width:62mm"><figcaption>画面の例（名前とIPアドレスは架空です）</figcaption></figure><div>
 <p><b>上部の選択欄</b><br>設定を変えるアダプター（有線LAN、Wi-Fiなど）を選びます。</p>
 <p><b>再読込</b><br>アダプターの一覧と、現在の設定を読み直します。</p>
 <p><b>白い枠</b><br>現在の設定です。GWはゲートウェイを表します。</p>
@@ -36,9 +36,9 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <h2>4. 設定を登録する</h2>
 <h3>最初に、今の設定を控える</h3><p>選択欄で使うアダプターを選び、「今の設定を登録」を押します。名前（例：元の設定）を入れて「保存」を押します。いつでもこの設定に戻せるようになります。</p>
 <div style="break-inside:avoid"><h3>新しい設定を追加する</h3>
-<div class="row"><figure><img src="edit.png" style="width:70mm"><figcaption>登録画面の例</figcaption></figure><div>
+<div class="row"><figure><img src="edit.png" style="width:50mm"><figcaption>登録画面の例</figcaption></figure><div>
 <ol style="margin-top:0"><li>「追加」を押します。</li><li>好きな名前を入れます。</li><li>自動取得にする場合は「自動取得 (DHCP)」にチェックを入れます。</li><li>固定IPの場合は、下の表の項目を入れます。</li><li>「保存」を押します。</li></ol></div></div></div>
-<table><tr><th>項目</th><th>入れる内容</th></tr>
+<table style="break-inside:avoid"><tr><th>項目</th><th>入れる内容</th></tr>
 <tr><td>IPアドレス</td><td>必須。例：192.168.1.50</td></tr>
 <tr><td>サブネット</td><td>必須。255.255.255.0 または 24 のどちらの書き方でも入力できます。</td></tr>
 <tr><td>ゲートウェイ</td><td>不要なら空欄。空欄の場合、通常はインターネットなど外部につながりません。</td></tr>
@@ -47,8 +47,8 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <p>元の状態に戻すときは「元に戻す」を押します。この記録はアプリを終了すると消えるため、終了後は「4」で控えた設定のボタンで戻してください。</p>
 <h2>6. 名前の変更・編集・削除</h2><p>設定のボタンを右クリックして選びます。</p><ul><li><b>名前を変更</b>：ボタンの名前だけを変えます。</li><li><b>編集</b>：IPアドレスなどの内容を変えます。変更は、次にボタンを押したときに反映されます。</li><li><b>削除</b>：登録を消します。PCの現在のIPアドレスは変わりません。</li></ul>
 <h2>7. 小さくして使う・終了する</h2><ul><li>最小化すると、画面右下（通知領域）のアイコンになります。見えないときは「＾」を押してください。</li><li>アイコンを右クリックすると、設定の切り替えと終了ができます。ダブルクリックするとウィンドウが開きます。</li><li>ウィンドウの「×」を押すとアプリが終了します。切り替えたIPアドレスはそのまま残ります。</li></ul>
-<h2 class="pb">8. 困ったとき</h2>
-<table><tr><th>表示・症状</th><th>対処</th></tr>
+<h2>8. 困ったとき</h2>
+<table><thead><tr><th>表示・症状</th><th>対処</th></tr></thead>
 <tr><td>このIPは他の機器が使用中です</td><td>すぐに「元に戻す」を押し、空いている番号を確認してください。</td></tr>
 <tr><td>アダプターは未接続です</td><td>LANケーブルやWi-Fiの接続と、選択欄のアダプターを確認してください。</td></tr>
 <tr><td>IPの確定を確認できていません</td><td>数秒待って「再読込」を押し、白い枠のIPを確認してください。変わらなければ「元に戻す」を押します。</td></tr>
