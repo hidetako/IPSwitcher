@@ -10,7 +10,7 @@ table{border-collapse:collapse;width:100%;margin:2mm 0;font-size:11pt;line-heigh
 .row{display:flex;gap:7mm;align-items:flex-start;break-inside:avoid}.row>div{flex:1}
 figure{margin:0;flex:none}img{display:block;border:.6pt solid #888}figcaption{font-size:9pt;color:#555;margin-top:1mm}
 code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{white-space:nowrap}td{font-size:10.5pt}</style>
-<h1>IP切替 取扱説明書</h1><p class="sub">Windows用 IPアドレス切り替えアプリ　／　v1.1.1　2026年12月24日</p>
+<h1>IP切替 取扱説明書</h1><p class="sub">Windows用 IPアドレス切り替えアプリ　／　v1.1.2　2026年12月24日</p>
 <p>登録しておいたIPアドレスの設定を、ボタン1つで切り替えるアプリです。固定IPと自動取得（DHCP）のどちらも登録できます。</p>
 <div class="warn"><b class="t">使う前に必ずお読みください</b><ul>
 <li>切り替え中は通信が一瞬切れます。電子カルテ端末など、止まると困るPCでは使わないでください。</li>
@@ -57,7 +57,7 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <tr><td>切り替えに失敗しました</td><td>表示された文面を控えてください。「元の設定に戻しました」と出ていれば、設定は元のままです。</td></tr>
 <tr><td>DNSは他のソフトが管理中</td><td>IPは切り替わっています。DNSも変えるには、VPN（WARPなど）を切ってから切り替えます。</td></tr>
 <tr><td>切り替え後、通信できない</td><td>「元に戻す」を押し、ゲートウェイとDNSの内容を確認してください。</td></tr>
-<tr><td>更新を確認できませんでした</td><td>インターネットにつながる設定に切り替えてから、もう一度「更新を確認」を押してください。</td></tr>
+<tr><td>更新を確認できませんでした</td><td>インターネットへの接続を確認します。VPN使用中なら、切ってから試してください。</td></tr>
 <tr><td>設定ファイルが壊れていた</td><td>登録内容を確認し、足りないものを登録します。</td></tr></table>
 <div style="break-inside:avoid"><h3>アプリが使えないときに、手動で自動取得へ戻す方法（Windows 11）</h3><p>「設定」→「ネットワークとインターネット」→「イーサネット」（Wi-Fiの場合は接続中のネットワークのプロパティ）→「IP割り当て」の「編集」→「自動 (DHCP)」→「保存」。元が固定IPだったPCでは、控えておいた値を手動で入れてください。</p></div>
 <h2>9. 新しい版への更新</h2><ul>

@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("IP切替")]
 [assembly: AssemblyProduct("IPSwitcher")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 public class Profile
 {
@@ -341,8 +341,8 @@ public class ReleaseInfo
 // GitHub のリリースを確認し、インストーラーを取得する
 public static class Updater
 {
-    const string Api = "https://api.github.com/repos/hidetako/IPSwitcher/releases/latest";
-    const string Prefix = "https://github.com/hidetako/IPSwitcher/releases/download/";
+    // GitHubのAPIは接続元IPごとに回数制限があり、VPNなどで共有していると403になる。制限の対象外の配布ファイルを読む
+    const string Repo = "https://github.com/hidetako/IPSwitcher/releases/";
     // Program Files 内(管理者だけが書き込める場所)に保存し、実行前のすり替えを防ぐ
     static readonly string Folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "update");
 
@@ -355,22 +355,13 @@ public static class Updater
         }
     }
 
+    // latest.json: {"version":"1.2.3","sha256":"..."}
     public static ReleaseInfo Parse(string json)
     {
         Dictionary<string, object> d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
-        ReleaseInfo r = new ReleaseInfo { Version = new Version(((string)d["tag_name"]).TrimStart('v')) };
-        string name = "IPSwitcher-Setup-" + r.Version + ".exe";
-        foreach (Dictionary<string, object> a in ((object[])d["assets"]).Cast<Dictionary<string, object>>())
-        {
-            if ((string)a["name"] != name) continue;
-            object digest;
-            a.TryGetValue("digest", out digest);
-            r.Url = (string)a["browser_download_url"];
-            r.Sha256 = (digest as string ?? "").Replace("sha256:", "");
-        }
-        if (r.Url == null || !r.Url.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) throw new Exception("リリースにインストーラーが見つかりません。");
-        if (!Regex.IsMatch(r.Sha256, "^[0-9a-f]{64}$")) throw new Exception("リリースに検証用の情報がありません。");
-        return r;
+        string version = (string)d["version"], hash = (string)d["sha256"];
+        if (!Regex.IsMatch(version, @"^[0-9]+\.[0-9]+\.[0-9]+\z") || !Regex.IsMatch(hash, @"^[0-9a-f]{64}\z")) throw new Exception("更新情報の形式が正しくありません。");
+        return new ReleaseInfo { Version = new Version(version), Sha256 = hash, Url = Repo + "download/v" + version + "/IPSwitcher-Setup-" + version + ".exe" };
     }
 
     static HttpWebResponse Get(string url)
@@ -384,7 +375,7 @@ public static class Updater
 
     public static ReleaseInfo Latest()
     {
-        using (HttpWebResponse p = Get(Api))
+        using (HttpWebResponse p = Get(Repo + "latest/download/latest.json"))
         using (StreamReader r = new StreamReader(p.GetResponseStream(), Encoding.UTF8))
             return Parse(r.ReadToEnd());
     }
@@ -799,7 +790,9 @@ public class MainForm : Form
             update.Enabled = true;
             if (e != null)
             {
-                if (manual) MessageBox.Show(this, "更新を確認できませんでした。インターネットへの接続を確認してください。\r\n" + e.Message, App);
+                if (manual) MessageBox.Show(this, (e is WebException && ((WebException)e).Response != null
+                    ? "更新を確認できませんでした。配布サイトがエラーを返しました。時間をおくか、VPNを切ってからもう一度お試しください。\r\n"
+                    : "更新を確認できませんでした。インターネットへの接続を確認してください。\r\n") + e.Message, App);
                 return;
             }
             if (r.Version <= Updater.Current)

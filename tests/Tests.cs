@@ -45,13 +45,14 @@ static class Tests
         Eq(false, Core.IsVpn(NetworkInterfaceType.Ethernet, "イーサネット 2", "Realtek USB GbE Family Controller"), "USB LAN is listed");
 
         string hash = new string('a', 64);
-        string json = "{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"IPSwitcher-Setup-1.2.3.exe\",\"digest\":\"sha256:" + hash + "\",\"browser_download_url\":\"https://github.com/hidetako/IPSwitcher/releases/download/v1.2.3/IPSwitcher-Setup-1.2.3.exe\"}]}";
+        string json = "{\"version\":\"1.2.3\",\"sha256\":\"" + hash + "\"}";
         ReleaseInfo r = Updater.Parse(json);
         Eq(new Version(1, 2, 3), r.Version, "release version");
         Eq(hash, r.Sha256, "release hash");
         Eq(true, new Version(1, 10, 0) > new Version(1, 9, 0), "version order");
-        Eq(true, Throws(delegate { Updater.Parse(json.Replace("github.com/hidetako", "example.com/x")); }), "foreign url rejected");
-        Eq(true, Throws(delegate { Updater.Parse(json.Replace("sha256:", "sha256:zz")); }), "bad hash rejected");
+        Eq("https://github.com/hidetako/IPSwitcher/releases/download/v1.2.3/IPSwitcher-Setup-1.2.3.exe", r.Url, "release url");
+        Eq(true, Throws(delegate { Updater.Parse(json.Replace("1.2.3", "1.2.3/../../x")); }), "bad version rejected");
+        Eq(true, Throws(delegate { Updater.Parse(json.Replace("aaaa\"", "zz\"")); }), "bad hash rejected");
     }
 
     static NetworkInterface Find(string name) { return NetworkInterface.GetAllNetworkInterfaces().First(a => a.Name == name); }

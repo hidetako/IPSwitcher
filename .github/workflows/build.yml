@@ -89,7 +89,9 @@ jobs:
         run: |
           $setup = Get-Item dist\IPSwitcher-Setup-*.exe
           $tag = 'v' + ($setup.BaseName -replace '^IPSwitcher-Setup-', '')
-          gh release create $tag $setup.FullName docs\IPSwitcher-manual.pdf --target $env:GITHUB_SHA --title "IP切替 $tag" --notes-file "docs/release-notes/$tag.md"
+          # アプリの更新確認が読むファイル
+          @{ version = $tag.Substring(1); sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower() } | ConvertTo-Json -Compress | Set-Content dist\latest.json
+          gh release create $tag $setup.FullName dist\latest.json docs\IPSwitcher-manual.pdf --target $env:GITHUB_SHA --title "IP切替 $tag" --notes-file "docs/release-notes/$tag.md"
           exit $LASTEXITCODE
   update:
     # 公開したリリースに対して、アプリの更新処理をそのまま実行する
