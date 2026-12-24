@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("IP切替")]
 [assembly: AssemblyProduct("IPSwitcher")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 public class Profile
 {
@@ -197,22 +197,34 @@ public static class Core
 
     static bool Matches(NetState want, NetState now)
     {
-        return want.Dhcp == now.Dhcp && Same(want.Dns, now.Dns)
+        return want.Dhcp == now.Dhcp
             && (want.Dhcp || Same(want.Ips, now.Ips) && Same(want.Masks, now.Masks) && Same(want.Gateways, now.Gateways));
     }
 
     static NetworkInterface Find(string id) { return NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Id == id); }
 
-    public static void Apply(string id, NetState s)
+    // Cloudflare WARP が接続中にアダプターへ設定するDNS
+    public static bool IsWarpDns(string ip) { return ip == "127.0.2.2" || ip == "127.0.2.3"; }
+
+    // 戻り値: DNSも指定どおりになったか。WARPなどのVPNソフトはDNSをすぐ書き戻すため、
+    // DNSだけの違いは失敗とせず、呼び出し側で知らせる
+    public static bool Apply(string id, NetState s)
     {
         if (!s.Dhcp && (s.Ips.Length == 0 || s.Masks.Length < s.Ips.Length)) throw new Exception("固定IPの設定値がありません。");
         // USBのLANアダプターなどは挿し直すと番号が変わるため、毎回調べ直す
         NetworkInterface a = Find(id);
         if (a == null) throw new Exception("アダプターが見つかりません。接続を確認してください。");
         foreach (string c in Commands(a.GetIPProperties().GetIPv4Properties().Index, s, Read(id).Dhcp)) Netsh(c);
-        for (int i = 0; !Matches(s, Read(id)); i++)
+        for (int i = 0; ; i++)
         {
-            if (i == 10) throw new Exception("設定がWindowsに反映されませんでした。");
+            NetState now = Read(id);
+            bool address = Matches(s, now), dns = Same(s.Dns, now.Dns);
+            if (address && dns) return true;
+            if (i == 10)
+            {
+                if (address) return false;
+                throw new Exception("設定がWindowsに反映されませんでした。");
+            }
             Thread.Sleep(200);
         }
     }
@@ -676,6 +688,13 @@ public class MainForm : Form
         try
         {
             NetState s = Core.Read(adapters[combo.SelectedIndex].Id);
+            if (s.Dns.Any(Core.IsWarpDns))
+            {
+                // WARPを切ると使えなくなるDNSなので、登録には含めない
+                s.Dns = s.Dns.Where(d => !Core.IsWarpDns(d)).ToArray();
+                MessageBox.Show(this, "Cloudflare WARPが使っているDNSは、登録から除きます。"
+                    + (s.Dhcp ? "" : "\r\n固定IPの場合は、次の画面で本来のDNSを入力してください。"), App);
+            }
             AddProfile(new Profile
             {
                 Dhcp = s.Dhcp,
@@ -848,12 +867,12 @@ public class MainForm : Form
         SetBusy(true);
         Say("切り替え中: " + label, Color.DimGray);
         NetState before = null;
-        bool applied = false, restored = false;
+        bool applied = false, restored = false, dns = true;
         Core.Result result = Core.Result.Unknown;
         Background(delegate
         {
             before = Core.Read(id);
-            try { Core.Apply(id, s); }
+            try { dns = Core.Apply(id, s); }
             catch (Exception)
             {
                 try { Core.Apply(id, before); restored = true; }
@@ -876,7 +895,8 @@ public class MainForm : Form
                     : "\r\n\r\n元の設定にも戻せませんでした。「元に戻す」を押すか、Windowsのネットワーク設定を確認してください。"), App, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-            if (result == Core.Result.Ok) Say("切り替えました: " + label, Color.DarkGreen);
+            if (result == Core.Result.Ok && !dns) Say("切り替えました: " + label + "\r\nDNSはVPNなど他のソフトが管理中のため、そのままです。", Color.DarkOrange);
+            else if (result == Core.Result.Ok) Say("切り替えました: " + label, Color.DarkGreen);
             else if (result == Core.Result.Duplicate) Say("このIPは他の機器が使用中です。「元に戻す」を押してください。", Color.Firebrick);
             else if (result == Core.Result.Down) Say("設定しましたが、アダプターは未接続です。", Color.Firebrick);
             else Say(s.Dhcp ? "自動取得にしましたが、IPアドレスを取得できていません。" : "設定しましたが、IPの確定を確認できていません。", Color.Firebrick);

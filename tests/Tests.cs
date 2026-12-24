@@ -80,6 +80,8 @@ static class Tests
         Eq("True|0", s.Dhcp + "|" + s.Dns.Length, "dhcp");
         Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true)));
         Eq(true, Core.Read(a.Id).Dhcp, "dhcp twice");
+        WithDnsGuard(a.Id, delegate { Eq(false, Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true))), "dhcp again under a VPN is not an error"); });
+        Eq(true, Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true))), "dns is reset after the VPN stops");
         Core.Apply(a.Id, before);
         s = Core.Read(a.Id);
         Eq(before.Dhcp + "|" + string.Join(",", before.Ips) + "|" + string.Join(",", before.Dns), s.Dhcp + "|" + string.Join(",", s.Ips) + "|" + string.Join(",", s.Dns), "undo");
@@ -98,6 +100,21 @@ static class Tests
             f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
             b.Save(file);
         }
+    }
+
+    // WARPのように、DNSを書き戻し続けるソフトがいる状態を再現する
+    static void WithDnsGuard(string id, Action act)
+    {
+        const string key = @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\";
+        bool stop = false;
+        Thread t = new Thread(delegate()
+        {
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key + id, true))
+                while (!stop) { k.SetValue("NameServer", "127.0.2.2,127.0.2.3"); Thread.Sleep(20); }
+        });
+        t.Start();
+        try { act(); }
+        finally { stop = true; t.Join(); }
     }
 
     static readonly string Cfg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles.xml");
@@ -137,6 +154,9 @@ static class Tests
             for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(50); } // 起動直後の描画を済ませる
             Click(m, (Button)Field<FlowLayoutPanel>(m, "flow").Controls[0], "切り替えました: A");
             Eq("10.79.0.5", Core.Read(id).Ips.Single(), "switched from the window");
+            Click(m, Field<Button>(m, "undo"), "切り替えました: 直前の設定");
+            WithDnsGuard(id, delegate { Click(m, (Button)Field<FlowLayoutPanel>(m, "flow").Controls[0], "切り替えました: A\r\nDNSはVPNなど他のソフトが管理中のため、そのままです。"); });
+            Eq("10.79.0.5", Core.Read(id).Ips.Single(), "switched although another program keeps its DNS");
             Click(m, Field<Button>(m, "undo"), "切り替えました: 直前の設定");
             Eq(before.Dhcp + "|" + string.Join(",", before.Ips), Core.Read(id).Dhcp + "|" + string.Join(",", Core.Read(id).Ips), "undone from the window");
         }
