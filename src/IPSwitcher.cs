@@ -206,25 +206,26 @@ public static class Core
     // Cloudflare WARP が接続中にアダプターへ設定するDNS
     public static bool IsWarpDns(string ip) { return ip == "127.0.2.2" || ip == "127.0.2.3"; }
 
-    // 戻り値: DNSも指定どおりになったか。WARPなどのVPNソフトはDNSをすぐ書き戻すため、
-    // DNSだけの違いは失敗とせず、呼び出し側で知らせる
-    public static bool Apply(string id, NetState s)
+    // VPNソフトの仮想アダプターか。IPはVPNソフトが管理するため、変えると通信が壊れる
+    public static bool IsVpn(NetworkInterfaceType type, string name, string description)
+    {
+        return type == NetworkInterfaceType.Tunnel || type == NetworkInterfaceType.Ppp || (int)type == 53 // 53: 仮想(IANA propVirtual)
+            || Regex.IsMatch(name + " " + description, @"WARP|WireGuard|Wintun|Tailscale|ZeroTier|OpenVPN|TAP-Windows|\bVPN\b", RegexOptions.IgnoreCase);
+    }
+
+    // WARPなどのVPNソフトはDNSを書き戻すことがあるため、切り替えの失敗とは分けて確かめる
+    public static bool DnsMatches(string id, NetState s) { return Same(s.Dns, Read(id).Dns); }
+
+    public static void Apply(string id, NetState s)
     {
         if (!s.Dhcp && (s.Ips.Length == 0 || s.Masks.Length < s.Ips.Length)) throw new Exception("固定IPの設定値がありません。");
         // USBのLANアダプターなどは挿し直すと番号が変わるため、毎回調べ直す
         NetworkInterface a = Find(id);
         if (a == null) throw new Exception("アダプターが見つかりません。接続を確認してください。");
         foreach (string c in Commands(a.GetIPProperties().GetIPv4Properties().Index, s, Read(id).Dhcp)) Netsh(c);
-        for (int i = 0; ; i++)
+        for (int i = 0; !Matches(s, Read(id)); i++)
         {
-            NetState now = Read(id);
-            bool address = Matches(s, now), dns = Same(s.Dns, now.Dns);
-            if (address && dns) return true;
-            if (i == 10)
-            {
-                if (address) return false;
-                throw new Exception("設定がWindowsに反映されませんでした。");
-            }
+            if (i == 10) throw new Exception("設定がWindowsに反映されませんでした。");
             Thread.Sleep(200);
         }
     }
@@ -709,7 +710,7 @@ public class MainForm : Form
     {
         loading = true;
         adapters = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(a => a.NetworkInterfaceType != NetworkInterfaceType.Loopback && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel && a.Supports(NetworkInterfaceComponent.IPv4))
+            .Where(a => a.NetworkInterfaceType != NetworkInterfaceType.Loopback && !Core.IsVpn(a.NetworkInterfaceType, a.Name, a.Description) && a.Supports(NetworkInterfaceComponent.IPv4))
             .OrderBy(a => a.OperationalStatus != OperationalStatus.Up).ThenBy(a => a.Name).ToArray();
         combo.Items.Clear();
         foreach (NetworkInterface a in adapters)
@@ -872,7 +873,7 @@ public class MainForm : Form
         Background(delegate
         {
             before = Core.Read(id);
-            try { dns = Core.Apply(id, s); }
+            try { Core.Apply(id, s); }
             catch (Exception)
             {
                 try { Core.Apply(id, before); restored = true; }
@@ -881,6 +882,7 @@ public class MainForm : Form
             }
             applied = true;
             result = Core.Wait(id, s);
+            dns = Core.DnsMatches(id, s);
         }, delegate(Exception e)
         {
             // 戻せなかったときも「元に戻す」でやり直せるように残す

@@ -7,7 +7,7 @@ h3{font-size:11.5pt;margin:4mm 0 1mm;break-after:avoid}
 p{margin:1.5mm 0}ol,ul{margin:1.5mm 0;padding-left:6.5mm}li{margin:.8mm 0;break-inside:avoid}
 .warn{border:1.2pt solid #b3261e;padding:2.5mm 4mm;margin:4mm 0;break-inside:avoid}.warn b.t{color:#b3261e}
 table{border-collapse:collapse;width:100%;margin:2mm 0;font-size:11pt;line-height:1.5}th,td{border:.6pt solid #999;padding:1.6mm 2.5mm;text-align:left;vertical-align:top}th{background:#e9eff5;white-space:nowrap}tr{break-inside:avoid}
-h2{margin-top:5mm!important}.row{display:flex;gap:7mm;align-items:flex-start;break-inside:avoid}.row>div{flex:1}
+.row{display:flex;gap:7mm;align-items:flex-start;break-inside:avoid}.row>div{flex:1}
 figure{margin:0;flex:none}img{display:block;border:.6pt solid #888}figcaption{font-size:9pt;color:#555;margin-top:1mm}
 code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{white-space:nowrap}td{font-size:10.5pt}</style>
 <h1>IP切替 取扱説明書</h1><p class="sub">Windows用 IPアドレス切り替えアプリ　／　v1.1.1　2026年12月24日</p>
@@ -26,7 +26,7 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <li>管理者の確認画面で「はい」を選びます。IPアドレスの変更に必要なため、起動のたびに表示されます。</li></ol>
 <h2 class="pb">3. 画面の見かた</h2>
 <div class="row"><figure><img src="main.png" style="width:62mm"><figcaption>画面の例（名前とIPアドレスは架空です）</figcaption></figure><div>
-<p><b>上部の選択欄</b><br>設定を変えるアダプター（有線LAN、Wi-Fiなど）を選びます。</p>
+<p><b>上部の選択欄</b><br>設定を変えるアダプター（有線LAN、Wi-Fiなど）を選びます。VPN用のものは出ません。</p>
 <p><b>再読込</b><br>アダプターの一覧と現在の設定を読み直します。ケーブルの抜き差しなどでは自動で変わります。</p>
 <p><b>白い枠</b><br>現在の設定です。GWはゲートウェイを表します。</p>
 <p><b>名前のついたボタン</b><br>押すと、その設定に切り替わります。画面の下端を引くと縦に伸ばせます。</p>
@@ -51,14 +51,14 @@ code{font:10.5pt "Noto Sans Mono CJK JP"}.pb{break-before:page}td:first-child{wh
 <table><thead><tr><th>表示・症状</th><th>対処</th></tr></thead>
 <tr><td>このIPは他の機器が使用中です</td><td>すぐに「元に戻す」を押し、空いている番号を確認してください。</td></tr>
 <tr><td>アダプターは未接続です</td><td>LANケーブルやWi-Fiの接続と、選択欄のアダプターを確認してください。</td></tr>
-<tr><td>IPの確定を確認できていません</td><td>数秒待って「再読込」を押し、白い枠のIPを確認してください。変わらなければ「元に戻す」を押します。</td></tr>
-<tr><td>IPアドレスを取得できていません</td><td>自動取得に対応したネットワークかを確認してください。少し待ってから「再読込」を押します。</td></tr>
+<tr><td>IPの確定を確認できていません</td><td>「再読込」を押し、変わらなければ「元に戻す」。</td></tr>
+<tr><td>IPアドレスを取得できていません</td><td>自動取得に対応したネットワークか確認します。</td></tr>
 <tr><td>前回選んだアダプターが見つかりません</td><td>接続し直して「再読込」を押すか、使うものを選び直してください。</td></tr>
 <tr><td>切り替えに失敗しました</td><td>表示された文面を控えてください。「元の設定に戻しました」と出ていれば、設定は元のままです。</td></tr>
-<tr><td>DNSは他のソフトが管理中</td><td>IPアドレスは切り替わっています。VPN（Cloudflare WARPなど）がDNSを管理しています。DNSも変えるときは、VPNを切ってから切り替えてください。</td></tr>
+<tr><td>DNSは他のソフトが管理中</td><td>IPは切り替わっています。DNSも変えるには、VPN（WARPなど）を切ってから切り替えます。</td></tr>
 <tr><td>切り替え後、通信できない</td><td>「元に戻す」を押し、ゲートウェイとDNSの内容を確認してください。</td></tr>
 <tr><td>更新を確認できませんでした</td><td>インターネットにつながる設定に切り替えてから、もう一度「更新を確認」を押してください。</td></tr>
-<tr><td>設定ファイルが壊れていた</td><td>登録内容を確認し、足りないものを登録し直してください。</td></tr></table>
+<tr><td>設定ファイルが壊れていた</td><td>登録内容を確認し、足りないものを登録します。</td></tr></table>
 <div style="break-inside:avoid"><h3>アプリが使えないときに、手動で自動取得へ戻す方法（Windows 11）</h3><p>「設定」→「ネットワークとインターネット」→「イーサネット」（Wi-Fiの場合は接続中のネットワークのプロパティ）→「IP割り当て」の「編集」→「自動 (DHCP)」→「保存」。元が固定IPだったPCでは、控えておいた値を手動で入れてください。</p></div>
 <h2>9. 新しい版への更新</h2><ul>
 <li>起動時と、起動中は24時間ごとに、GitHubの配布ページに新しい版があるか自動で確認します。確認のためにインターネットへ接続しますが、登録内容やIPアドレスの設定は送りません。つながらなくても、切り替えは使えます。</li>

@@ -39,6 +39,11 @@ static class Tests
         Eq(true, Core.Check(P("192.168.1.5", "24", "192.168.1.255", "", "", false)) != null, "broadcast gateway");
         Eq(1, Core.Commands(1, Core.ToState(P("", "", "", "", "", true)), true).Count, "already dhcp");
 
+        Eq(true, Core.IsVpn((NetworkInterfaceType)53, "CloudflareWARP", "Cloudflare WARP Interface Tunnel"), "WARP is hidden");
+        Eq(true, Core.IsVpn(NetworkInterfaceType.Ethernet, "OpenVPN TAP-Windows6", "TAP-Windows Adapter V9"), "TAP is hidden");
+        Eq(false, Core.IsVpn(NetworkInterfaceType.Wireless80211, "Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz"), "Wi-Fi is listed");
+        Eq(false, Core.IsVpn(NetworkInterfaceType.Ethernet, "イーサネット 2", "Realtek USB GbE Family Controller"), "USB LAN is listed");
+
         string hash = new string('a', 64);
         string json = "{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"IPSwitcher-Setup-1.2.3.exe\",\"digest\":\"sha256:" + hash + "\",\"browser_download_url\":\"https://github.com/hidetako/IPSwitcher/releases/download/v1.2.3/IPSwitcher-Setup-1.2.3.exe\"}]}";
         ReleaseInfo r = Updater.Parse(json);
@@ -80,8 +85,14 @@ static class Tests
         Eq("True|0", s.Dhcp + "|" + s.Dns.Length, "dhcp");
         Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true)));
         Eq(true, Core.Read(a.Id).Dhcp, "dhcp twice");
-        WithDnsGuard(a.Id, delegate { Eq(false, Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true))), "dhcp again under a VPN is not an error"); });
-        Eq(true, Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true))), "dns is reset after the VPN stops");
+        WithDnsGuard(a.Id, delegate { 
+            NetState d = Core.ToState(P("", "", "", "", "", true));
+            Core.Apply(a.Id, d);
+            Thread.Sleep(200);
+            Eq(false, Core.DnsMatches(a.Id, d), "dhcp again under a VPN: no error, dns reported");
+        });
+        Core.Apply(a.Id, Core.ToState(P("", "", "", "", "", true)));
+        Eq(true, Core.DnsMatches(a.Id, Core.ToState(P("", "", "", "", "", true))), "dns is reset after the VPN stops");
         Core.Apply(a.Id, before);
         s = Core.Read(a.Id);
         Eq(before.Dhcp + "|" + string.Join(",", before.Ips) + "|" + string.Join(",", before.Dns), s.Dhcp + "|" + string.Join(",", s.Ips) + "|" + string.Join(",", s.Dns), "undo");
